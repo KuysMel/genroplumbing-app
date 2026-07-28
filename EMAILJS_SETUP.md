@@ -57,7 +57,17 @@ VITE_EMAILJS_TEMPLATE_ID=your_template_id_here
 
 Replace the placeholders with your actual values.
 
-### 6. Test Locally
+### 6. Add GitHub Actions secrets
+
+In the GitHub repository, go to **Settings → Secrets and variables → Actions** and add:
+
+- `VITE_EMAILJS_PUBLIC_KEY`
+- `VITE_EMAILJS_SERVICE_ID`
+- `VITE_EMAILJS_TEMPLATE_ID`
+
+The deployment workflow passes these values to the production build. If they are not configured, the booking form safely offers prefilled SMS, email, and phone options instead of attempting to send with invalid credentials.
+
+### 7. Test Locally
 ```bash
 npm run dev
 ```
@@ -109,10 +119,11 @@ To change the recipient:
 ## Deployment to GitHub Pages
 
 Once tested locally:
-1. Commit your `.env.local` file (or add to .gitignore if you prefer)
-2. Run `npm run build` to test production build
-3. Run `npm run deploy` to push to GitHub Pages
-4. Test the form at https://genromalabanansiphoningservices.com
+1. Keep `.env.local` untracked
+2. Add the three EmailJS values as GitHub Actions secrets
+3. Run `npm run build` to test the production build
+4. Push to `main` so the GitHub Pages workflow deploys the site
+5. Test the form at https://genromalabanansiphoningservices.com
 
 Email delivery will work the same on the live site.
 

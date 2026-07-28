@@ -1,10 +1,33 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router';
 import emailjs from '@emailjs/browser';
 import { Home as HomeIcon, Menu, X } from 'lucide-react';
 import { serviceDetails } from '../data/services';
 import { locationDetails } from '../data/locations';
 import { assetPath } from '../lib/assets';
+import {
+  bookingEmail,
+  bookingPhone,
+  createEmailBookingUrl,
+  createSmsBookingUrl,
+  emptyBookingForm,
+  formatBookingRequest,
+  isEmailJsConfigurationReady,
+  type BookingFormData,
+} from '../lib/booking';
+
+const emailJsConfig = {
+  publicKey: import.meta.env.VITE_EMAILJS_PUBLIC_KEY?.trim(),
+  serviceId: import.meta.env.VITE_EMAILJS_SERVICE_ID?.trim(),
+  templateId: import.meta.env.VITE_EMAILJS_TEMPLATE_ID?.trim(),
+};
+
+const isEmailJsConfigured = isEmailJsConfigurationReady(Object.values(emailJsConfig));
+
+const contactLinks = {
+  messenger: 'https://www.facebook.com/share/19WekiJp11/',
+  call: 'tel:09354946745',
+};
 
 const navLinks = [
   { label: 'Home', href: '#home' },
@@ -18,19 +41,12 @@ const navLinks = [
 ];
 
 export default function Home() {
-  const [formData, setFormData] = useState({
-    name: '',
-    phone: '',
-    email: '',
-    service: '',
-    date: '',
-    time: '',
-    address: '',
-  });
+  const [formData, setFormData] = useState<BookingFormData>(emptyBookingForm);
 
   const [isLoading, setIsLoading] = useState(false);
   const [successMessage, setSuccessMessage] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
+  const [fallbackBooking, setFallbackBooking] = useState<BookingFormData | null>(null);
   const [selectedImage, setSelectedImage] = useState<string | null>(null);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
@@ -53,68 +69,104 @@ export default function Home() {
     assetPath('images/gallery/16.jpeg'),
   ];
 
-  useEffect(() => {
-    emailjs.init(import.meta.env.VITE_EMAILJS_PUBLIC_KEY || 'test_key');
-  }, []);
-
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => {
     const { name, value } = e.target;
     setFormData(prev => ({
       ...prev,
       [name]: value,
     }));
+    setFallbackBooking(null);
+    setSuccessMessage('');
+    setErrorMessage('');
   };
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
 
-    if (!formData.name || !formData.phone || !formData.service || !formData.date || !formData.time) {
+    const submittedForm = new FormData(e.currentTarget);
+    const submittedBooking: BookingFormData = {
+      name: String(submittedForm.get('name') || '').trim(),
+      phone: String(submittedForm.get('phone') || '').trim(),
+      email: String(submittedForm.get('email') || '').trim(),
+      service: String(submittedForm.get('service') || '').trim(),
+      date: String(submittedForm.get('date') || '').trim(),
+      time: String(submittedForm.get('time') || '').trim(),
+      address: String(submittedForm.get('address') || '').trim(),
+    };
+
+    if (
+      !submittedBooking.name
+      || !submittedBooking.phone
+      || !submittedBooking.service
+      || !submittedBooking.date
+      || !submittedBooking.time
+    ) {
       setErrorMessage('Please fill in all required fields');
       return;
     }
 
+    setFormData(submittedBooking);
     setIsLoading(true);
     setErrorMessage('');
     setSuccessMessage('');
+    setFallbackBooking(null);
+
+    if (!isEmailJsConfigured) {
+      setFallbackBooking(submittedBooking);
+      setSuccessMessage('Your booking request is ready. Choose SMS or email below to send it to GENRO.');
+      setIsLoading(false);
+      return;
+    }
 
     try {
       const templateParams = {
-        to_email: 'abadiola4@gmail.com',
-        from_name: formData.name,
-        from_email: formData.email || 'not provided',
-        phone: formData.phone,
-        service: formData.service,
-        date: formData.date,
-        time: formData.time,
-        address: formData.address,
+        to_email: bookingEmail,
+        from_name: submittedBooking.name,
+        from_email: submittedBooking.email || bookingEmail,
+        name: submittedBooking.name,
+        email: submittedBooking.email || 'not provided',
+        title: `${submittedBooking.service} — ${submittedBooking.date} at ${submittedBooking.time}`,
+        message: formatBookingRequest(submittedBooking),
+        phone: submittedBooking.phone,
+        service: submittedBooking.service,
+        date: submittedBooking.date,
+        time: submittedBooking.time,
+        address: submittedBooking.address,
       };
 
       await emailjs.send(
-        import.meta.env.VITE_EMAILJS_SERVICE_ID || 'service_test',
-        import.meta.env.VITE_EMAILJS_TEMPLATE_ID || 'template_test',
-        templateParams
+        emailJsConfig.serviceId!,
+        emailJsConfig.templateId!,
+        templateParams,
+        { publicKey: emailJsConfig.publicKey! },
       );
 
       setSuccessMessage('✓ Booking request sent successfully! We will contact you soon.');
-      setFormData({
-        name: '',
-        phone: '',
-        email: '',
-        service: '',
-        date: '',
-        time: '',
-        address: '',
-      });
+      setFormData(emptyBookingForm);
 
       setTimeout(() => setSuccessMessage(''), 5000);
     } catch (error) {
       console.error('EmailJS error:', error);
-      setErrorMessage('Failed to send booking. Please try again or call directly.');
-      setTimeout(() => setErrorMessage(''), 5000);
+      setFallbackBooking(submittedBooking);
+      setErrorMessage('We could not send the request automatically. Choose SMS or email below so your booking is not lost.');
     } finally {
       setIsLoading(false);
     }
   };
+
+  const smsBookingUrl = fallbackBooking
+    ? createSmsBookingUrl(fallbackBooking)
+    : '';
+  const emailBookingUrl = fallbackBooking
+    ? createEmailBookingUrl(fallbackBooking)
+    : '';
+
+  const now = new Date();
+  const minimumBookingDate = [
+    now.getFullYear(),
+    String(now.getMonth() + 1).padStart(2, '0'),
+    String(now.getDate()).padStart(2, '0'),
+  ].join('-');
 
   return (
     <>
@@ -320,23 +372,26 @@ export default function Home() {
               onChange={handleChange}
               required
             >
-              <option>Select Service</option>
+              <option value="" disabled>Select Service</option>
               {serviceDetails.map((service) => (
-                <option key={service.slug}>{service.shortTitle}</option>
+                <option key={service.slug} value={service.shortTitle}>{service.shortTitle}</option>
               ))}
             </select>
 
             <input
               type="date"
               name="date"
+              aria-label="Preferred appointment date"
               value={formData.date}
               onChange={handleChange}
+              min={minimumBookingDate}
               required
             />
 
             <input
               type="time"
               name="time"
+              aria-label="Preferred appointment time"
               value={formData.time}
               onChange={handleChange}
               required
@@ -359,28 +414,32 @@ export default function Home() {
           </form>
 
           {successMessage && (
-            <div style={{
-              marginTop: '20px',
-              padding: '15px',
-              backgroundColor: '#d4edda',
-              color: '#155724',
-              borderRadius: '8px',
-              border: '1px solid #c3e6cb',
-            }}>
+            <div className="booking-status booking-status-success" role="status" aria-live="polite">
               {successMessage}
             </div>
           )}
 
           {errorMessage && (
-            <div style={{
-              marginTop: '20px',
-              padding: '15px',
-              backgroundColor: '#f8d7da',
-              color: '#721c24',
-              borderRadius: '8px',
-              border: '1px solid #f5c6cb',
-            }}>
+            <div className="booking-status booking-status-error" role="alert">
               {errorMessage}
+            </div>
+          )}
+
+          {fallbackBooking && (
+            <div className="booking-fallback" aria-label="Alternative booking options">
+              <strong>Send your appointment request</strong>
+              <p>Your details are already included. Choose the option that works best on your device.</p>
+              <div className="booking-fallback-actions">
+                <a className="booking-fallback-link" href={smsBookingUrl}>
+                  Send by SMS
+                </a>
+                <a className="booking-fallback-link booking-fallback-link-secondary" href={emailBookingUrl}>
+                  Send by Email
+                </a>
+                <a className="booking-fallback-link booking-fallback-link-secondary" href={`tel:${bookingPhone}`}>
+                  Call GENRO
+                </a>
+              </div>
             </div>
           )}
         </div>
@@ -648,12 +707,22 @@ export default function Home() {
       <footer>© 2026 GENRO MALABANAN SIPHONING SERVICES All Rights Reserved</footer>
 
       {/* FLOATING BUTTONS */}
-      <a href="https://m.me/mayet.badiola.1" className="messenger">
+      <a
+        href={contactLinks.messenger}
+        className="messenger"
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label="Message GENRO on Messenger (opens in a new tab)"
+      >
         Messenger
       </a>
 
-      <a href="https://wa.me/639354946745" className="whatsapp">
-        WhatsApp
+      <a
+        href={contactLinks.call}
+        className="whatsapp"
+        aria-label="Call GENRO at 0935-494-6745"
+      >
+        Call Now
       </a>
     </>
   );
