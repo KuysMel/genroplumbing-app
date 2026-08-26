@@ -9,3 +9,4 @@ temp-repo/
 archives/
 sessions/
 .env
+.env.local
